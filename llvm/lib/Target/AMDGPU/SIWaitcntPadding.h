@@ -28,7 +28,7 @@ struct CounterPaddingResult {
 };
 
 /// Materialize padding for memory operations annotated with
-/// !amdgpu.balance.waits (MOBalanceWaits) in \p MF: each annotated instruction
+/// amdgpu.balance_waits (MOBalanceWaits) in \p MF: each annotated instruction
 /// in a supported conditional arm adds one counter event on the opposite edge,
 /// so that waitcnt insertion analyzes it like any other counter event. The
 /// subtarget must support padding. \p MLI, \p PDT and, if non-null, \p MDT are

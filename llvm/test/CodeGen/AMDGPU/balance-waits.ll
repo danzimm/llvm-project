@@ -90,7 +90,7 @@ entry:
   br i1 %cond, label %long, label %join
 long:
   %b.ptr = getelementptr i32, ptr addrspace(1) %data, i64 %offset
-  %b = load i32, ptr addrspace(1) %b.ptr, align 4, !amdgpu.balance.waits !0
+  %b = load i32, ptr addrspace(1) %b.ptr, align 4, !mem.cache_hint !0
   br label %join
 join:
   %v = phi i32 [ %b, %long ], [ 0, %entry ]
@@ -241,7 +241,7 @@ entry:
   br i1 %cond, label %long, label %join
 long:
   %b.ptr = getelementptr <8 x i32>, ptr addrspace(1) %data, i64 %wide
-  %b = load <8 x i32>, ptr addrspace(1) %b.ptr, align 32, !amdgpu.balance.waits !0
+  %b = load <8 x i32>, ptr addrspace(1) %b.ptr, align 32, !mem.cache_hint !0
   br label %join
 join:
   %v = phi <8 x i32> [ %b, %long ], [ zeroinitializer, %entry ]
@@ -344,7 +344,7 @@ entry:
   br i1 %cond, label %long, label %join
 long:
   %b.ptr = getelementptr i32, ptr addrspace(1) %a.ptr, i64 64
-  %b = load i32, ptr addrspace(1) %b.ptr, align 4, !amdgpu.balance.waits !0
+  %b = load i32, ptr addrspace(1) %b.ptr, align 4, !mem.cache_hint !0
   %c.ptr = getelementptr i32, ptr addrspace(1) %a.ptr, i64 128
   %c = load i32, ptr addrspace(1) %c.ptr, align 4
   br label %join
@@ -459,7 +459,7 @@ entry:
   br i1 %cond, label %long, label %join
 long:
   %b.ptr = getelementptr i32, ptr addrspace(1) %a.ptr, i64 64
-  call void @llvm.amdgcn.global.load.lds(ptr addrspace(1) %b.ptr, ptr addrspace(3) %lds, i32 4, i32 0, i32 0), !amdgpu.balance.waits !0
+  call void @llvm.amdgcn.global.load.lds(ptr addrspace(1) %b.ptr, ptr addrspace(3) %lds, i32 4, i32 0, i32 0), !mem.cache_hint !0
   br label %join
 join:
   %a.out = getelementptr i32, ptr addrspace(1) %out, i64 %wide
@@ -554,7 +554,7 @@ entry:
   br i1 %cond, label %long, label %join
 long:
   %b.ptr = getelementptr i32, ptr addrspace(1) %data, i64 %offset
-  %b = load i32, ptr addrspace(1) %b.ptr, align 4, !amdgpu.balance.waits !0
+  %b = load i32, ptr addrspace(1) %b.ptr, align 4, !mem.cache_hint !0
   br label %join
 join:
   %v = phi i32 [ %b, %long ], [ 0, %entry ]
@@ -568,4 +568,5 @@ join:
 declare i32 @llvm.amdgcn.workitem.id.x()
 declare void @llvm.amdgcn.global.load.lds(ptr addrspace(1), ptr addrspace(3), i32 immarg, i32 immarg, i32 immarg)
 
-!0 = !{}
+!0 = !{i32 0, !1}
+!1 = !{!"amdgpu.balance_waits", i32 1}

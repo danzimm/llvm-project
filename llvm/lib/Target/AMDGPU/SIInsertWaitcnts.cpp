@@ -3651,7 +3651,7 @@ bool SIInsertWaitcnts::run() {
 
   // Materialize padding before taking any entry or exit score snapshots, so the
   // ordinary solver sees every real counter event from its first sweep. When
-  // padding is skipped or unsupported, !amdgpu.balance.waits is ignored.
+  // padding is skipped or unsupported, amdgpu.balance_waits is ignored.
   bool Modified = false;
   if (!SkipPadding && ST.hasBufferInvInst()) {
     AMDGPU::CounterPaddingResult Padding =

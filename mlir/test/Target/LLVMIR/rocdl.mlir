@@ -1995,7 +1995,7 @@ llvm.func @rocdl_last_use(%ptr: !llvm.ptr<1>) -> i32 {
 llvm.func @rocdl_balance_waits(%ptr: !llvm.ptr<1>) -> i32 {
   // CHECK-LABEL: @rocdl_balance_waits
   // CHECK: %[[ret:.+]] = load
-  // CHECK-SAME: !amdgpu.balance.waits
+  // CHECK-SAME: !mem.cache_hint ![[$BALANCE_WAITS:[0-9]+]]
   // CHECK: ret i32 %[[ret]]
   %ret = llvm.load %ptr {rocdl.balance_waits} : !llvm.ptr<1> -> i32
   llvm.return %ret : i32
@@ -2271,6 +2271,8 @@ llvm.func @rocdl_dot_fp8_family(%i32: i32, %f32: f32) -> f32 {
 // CHECK-DAG: attributes #[[$KERNEL_NO_UNIFORM_WORK_GROUPS_ATTRS]] = { "amdgpu-flat-work-group-size"="1,256" }
 // CHECK-DAG: ![[$REQD_WORK_GROUP_SIZE]] = !{i32 16, i32 4, i32 2}
 // CHECK-DAG: ![[$REQD_BLOCK_SIZE]] = !{i32 8, i32 4, i32 2}
+// CHECK-DAG: ![[$BALANCE_WAITS]] = !{i32 0, ![[$BALANCE_WAITS_HINT:[0-9]+]]}
+// CHECK-DAG: ![[$BALANCE_WAITS_HINT]] = !{!"amdgpu.balance_waits", i32 1}
 // CHECK-DAG: attributes #[[$KERNEL_WAVES_PER_EU_ATTR]] = { "amdgpu-flat-work-group-size"="1,256" "amdgpu-waves-per-eu"="2" "uniform-work-group-size" }
 // CHECK-DAG: attributes #[[$KERNEL_WAVES_PER_EU_RANGE_ATTR]] = { "amdgpu-flat-work-group-size"="1,256" "amdgpu-waves-per-eu"="1,1" "uniform-work-group-size" }
 // CHECK-DAG: attributes #[[$KERNEL_UNSAFE_FP_ATOMICS_ATTR]] = { "amdgpu-flat-work-group-size"="1,256" "amdgpu-unsafe-fp-atomics"="true" "uniform-work-group-size" }

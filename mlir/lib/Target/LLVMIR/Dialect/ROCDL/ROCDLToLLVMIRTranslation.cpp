@@ -18,14 +18,54 @@
 #include "mlir/Target/LLVMIR/ModuleTranslation.h"
 
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicsAMDGPU.h"
 #include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/MemCacheHint.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cstdint>
 
 using namespace mlir;
 using namespace mlir::LLVM;
 using mlir::LLVM::detail::createIntrinsicCall;
+
+/// Add an `amdgpu.balance_waits` key to the !mem.cache_hint entry of the
+/// pointer operand accessed by \p inst: the pointer operand of a load, store or
+/// atomic, or the first pointer argument of an intrinsic call.
+static void addBalanceWaitsHint(llvm::Instruction &inst) {
+  std::optional<unsigned> ptrIdx;
+  if (auto *load = dyn_cast<llvm::LoadInst>(&inst))
+    ptrIdx = load->getPointerOperandIndex();
+  else if (auto *store = dyn_cast<llvm::StoreInst>(&inst))
+    ptrIdx = store->getPointerOperandIndex();
+  else if (auto *rmw = dyn_cast<llvm::AtomicRMWInst>(&inst))
+    ptrIdx = rmw->getPointerOperandIndex();
+  else if (auto *cmpxchg = dyn_cast<llvm::AtomicCmpXchgInst>(&inst))
+    ptrIdx = cmpxchg->getPointerOperandIndex();
+  else if (auto *call = dyn_cast<llvm::CallBase>(&inst))
+    for (auto [idx, arg] : llvm::enumerate(call->args()))
+      if (arg->getType()->isPointerTy()) {
+        ptrIdx = idx;
+        break;
+      }
+  if (!ptrIdx)
+    return;
+
+  llvm::LLVMContext &ctx = inst.getContext();
+  llvm::MDString *key = llvm::MDString::get(ctx, "amdgpu.balance_waits");
+  SmallVector<llvm::Metadata *> entries;
+  if (llvm::MDNode *hint = llvm::getMemCacheHint(inst, *ptrIdx)) {
+    for (const llvm::MDOperand &op : hint->operands())
+      if (op.get() == key)
+        return;
+    llvm::append_range(entries, hint->operands());
+  }
+  entries.push_back(key);
+  entries.push_back(llvm::ConstantAsMetadata::get(
+      llvm::ConstantInt::get(llvm::Type::getInt32Ty(ctx), 1)));
+  llvm::setMemCacheHint(inst, *ptrIdx, llvm::MDNode::get(ctx, entries));
+}
 
 namespace {
 /// Implementation of the dialect interface that converts operations belonging
@@ -250,8 +290,7 @@ public:
     }
     if (dialect->getBalanceWaitsAttrHelper().getName() == attribute.getName()) {
       for (llvm::Instruction *i : instructions)
-        i->setMetadata("amdgpu.balance.waits",
-                       llvm::MDNode::get(llvmContext, {}));
+        addBalanceWaitsHint(*i);
     }
     if (dialect->getNoRemoteMemoryAttrHelper().getName() ==
         attribute.getName()) {

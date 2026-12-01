@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 //
 // Pad the opposite edge of conditional branches guarding memory operations
-// annotated with !amdgpu.balance.waits, before waitcnt insertion analysis.
+// annotated with amdgpu.balance_waits, before waitcnt insertion analysis.
 //
 //===----------------------------------------------------------------------===//
 

@@ -3197,7 +3197,7 @@ arguments.
 
 (amdgpu_balance_waits)=
 
-### '`amdgpu.balance.waits`' Metadata
+### '`amdgpu.balance_waits`' Cache Hint
 
 An optional performance hint on a memory operation (a load, a store or a
 memory intrinsic) that is conditionally executed. It asks the backend to
@@ -3205,19 +3205,28 @@ balance the wait counter events of the operation on the opposite edge of the
 conditional branch guarding it. Without balancing, a wait after the join has to
 assume the operation was not executed, and thus also waits for operations issued
 before the branch. With balancing, the annotated operation can be left
-outstanding past the join instead. This takes no arguments.
+outstanding past the join instead.
+
+The hint is the `amdgpu.balance_waits` key of a
+`!mem.cache_hint` hint node (see the LangRef), attached to any pointer
+operand of the operation. A non-zero integer value enables it.
 
 ```llvm
 br i1 %cond, label %then, label %join
 
 then:
-  %val = load i32, ptr addrspace(1) %in, align 4, !amdgpu.balance.waits !{}
+  %val = load i32, ptr addrspace(1) %in, align 4, !mem.cache_hint !0
   br label %join
+
+!0 = !{i32 0, !1}
+!1 = !{!"amdgpu.balance_waits", i32 1}
 ```
 
 Each machine instruction the annotated operation is lowered to adds one counter
 event on the opposite edge, so the amount of padding follows the actual lowering
-of the operation. To balance less, annotate fewer operations.
+of the operation. To balance less, annotate fewer operations. Like other cache
+hints, it is kept when an operation is retyped, scalarized or vectorized, and
+when equally annotated operations are merged.
 
 The hint never weakens a wait. It may be dropped by optimizations, and it is
 ignored for functions that are not optimized and for unsupported targets or

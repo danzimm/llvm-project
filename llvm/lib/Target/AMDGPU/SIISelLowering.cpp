@@ -21609,6 +21609,26 @@ bool SITargetLowering::isReassocProfitable(MachineRegisterInfo &MRI,
   return MRI.hasOneNonDBGUse(N0); // FIXME: handle regbanks
 }
 
+/// Return true if \p I carries an `amdgpu.balance_waits` key with a non-zero
+/// value in the hint node of any of its operands' !mem.cache_hint entries.
+static bool hasBalanceWaitsHint(const Instruction &I) {
+  const MDNode *MD = I.getMetadata(LLVMContext::MD_mem_cache_hint);
+  if (!MD)
+    return false;
+  for (unsigned Idx = 1; Idx < MD->getNumOperands(); Idx += 2) {
+    const auto *Hint = cast<MDNode>(MD->getOperand(Idx));
+    for (unsigned K = 0; K + 1 < Hint->getNumOperands(); K += 2) {
+      const auto *Key = dyn_cast<MDString>(Hint->getOperand(K));
+      if (!Key || Key->getString() != "amdgpu.balance_waits")
+        continue;
+      const auto *Val =
+          mdconst::dyn_extract<ConstantInt>(Hint->getOperand(K + 1));
+      return Val && !Val->isZero();
+    }
+  }
+  return false;
+}
+
 MachineMemOperand::Flags
 SITargetLowering::getTargetMMOFlags(const Instruction &I) const {
   // Propagate metadata set by AMDGPUAnnotateUniformValues to the MMO of a load.
@@ -21617,7 +21637,7 @@ SITargetLowering::getTargetMMOFlags(const Instruction &I) const {
     Flags |= MONoClobber;
   if (I.getMetadata("amdgpu.last.use"))
     Flags |= MOLastUse;
-  if (I.getMetadata("amdgpu.balance.waits"))
+  if (hasBalanceWaitsHint(I))
     Flags |= MOBalanceWaits;
   if (MDNode *N = I.getMetadata("amdgpu.cfs")) {
     const ConstantAsMetadata *CAM = cast<ConstantAsMetadata>(N->getOperand(0));
