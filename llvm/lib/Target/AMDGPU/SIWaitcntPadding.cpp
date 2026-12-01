@@ -144,13 +144,27 @@ AMDGPU::CounterPaddingResult AMDGPU::expandCounterPaddingHints(
     // When the matched CFG is a triangle PadBlock will be the pred and have 2
     // succ.
     if (PadBlock->succ_size() != 1) {
+      MachineBasicBlock *Branch = PadBlockOrPred;
+      MachineBasicBlock *PrevFallthrough = Branch->getNextNode();
       MachineBasicBlock::SplitCriticalEdgeAnalyses Analyses{};
       Analyses.MLI = &MLI;
-      PadBlock = PadBlock->SplitCriticalEdge(R.Join, Analyses, &MDTU);
+      PadBlock = Branch->SplitCriticalEdge(R.Join, Analyses, &MDTU);
       if (!PadBlock) {
-        LLVM_DEBUG(printIgnored(*PadBlockOrPred,
-                                "failed to split branch-to-join edge"));
+        LLVM_DEBUG(
+            printIgnored(*Branch, "failed to split branch-to-join edge"));
         continue;
+      }
+      // SplitCriticalEdge places the new block right after Branch. If the arm
+      // was Branch's fallthrough, that turns the arm's path into a taken
+      // branch (e.g. s_cbranch_execz becomes s_cbranch_execnz + s_branch), so
+      // move the padding out of line instead and only make the bypassing path
+      // jump. If the join was the fallthrough, the padding block simply falls
+      // through to it and neither path gains a branch.
+      if (PrevFallthrough != R.Join && PadBlock != &MF.back()) {
+        MachineBasicBlock *PadFallthrough = PadBlock->getNextNode();
+        PadBlock->moveAfter(&MF.back());
+        Branch->updateTerminator(PadBlock);
+        PadBlock->updateTerminator(PadFallthrough);
       }
       Result.ChangedCFG = true;
     }

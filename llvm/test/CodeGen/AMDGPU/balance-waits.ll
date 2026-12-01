@@ -19,19 +19,19 @@ define amdgpu_kernel void @balance_waits_load(ptr addrspace(1) %data,
 ; SDAG-NEXT:    s_waitcnt lgkmcnt(0)
 ; SDAG-NEXT:    global_load_dword v2, v0, s[0:1]
 ; SDAG-NEXT:    s_cmp_eq_u32 s6, 0
-; SDAG-NEXT:    s_cbranch_scc0 .LBB0_2
-; SDAG-NEXT:  ; %bb.1:
-; SDAG-NEXT:    buffer_inv
-; SDAG-NEXT:    s_branch .LBB0_3
-; SDAG-NEXT:  .LBB0_2: ; %long
+; SDAG-NEXT:    s_cbranch_scc1 .LBB0_3
+; SDAG-NEXT:  ; %bb.1: ; %long
 ; SDAG-NEXT:    v_lshl_add_u64 v[4:5], s[0:1], 0, v[0:1]
 ; SDAG-NEXT:    global_load_dword v1, v[4:5], off offset:256
-; SDAG-NEXT:  .LBB0_3: ; %join
+; SDAG-NEXT:  .LBB0_2: ; %join
 ; SDAG-NEXT:    s_waitcnt vmcnt(1)
 ; SDAG-NEXT:    global_store_dword v0, v2, s[2:3]
 ; SDAG-NEXT:    s_waitcnt vmcnt(1)
 ; SDAG-NEXT:    global_store_dword v0, v1, s[2:3] offset:256
 ; SDAG-NEXT:    s_endpgm
+; SDAG-NEXT:  .LBB0_3:
+; SDAG-NEXT:    buffer_inv
+; SDAG-NEXT:    s_branch .LBB0_2
 ;
 ; GISEL-LABEL: balance_waits_load:
 ; GISEL:       ; %bb.0: ; %entry
@@ -44,18 +44,18 @@ define amdgpu_kernel void @balance_waits_load(ptr addrspace(1) %data,
 ; GISEL-NEXT:    global_load_dword v1, v0, s[0:1]
 ; GISEL-NEXT:    s_cmp_eq_u32 s6, 0
 ; GISEL-NEXT:    v_mov_b32_e32 v2, s4
-; GISEL-NEXT:    s_cbranch_scc0 .LBB0_2
-; GISEL-NEXT:  ; %bb.1:
-; GISEL-NEXT:    buffer_inv
-; GISEL-NEXT:    s_branch .LBB0_3
-; GISEL-NEXT:  .LBB0_2: ; %long
+; GISEL-NEXT:    s_cbranch_scc1 .LBB0_3
+; GISEL-NEXT:  ; %bb.1: ; %long
 ; GISEL-NEXT:    global_load_dword v2, v0, s[0:1] offset:256
-; GISEL-NEXT:  .LBB0_3: ; %join
+; GISEL-NEXT:  .LBB0_2: ; %join
 ; GISEL-NEXT:    s_waitcnt vmcnt(1)
 ; GISEL-NEXT:    global_store_dword v0, v1, s[2:3]
 ; GISEL-NEXT:    s_waitcnt vmcnt(1)
 ; GISEL-NEXT:    global_store_dword v0, v2, s[2:3] offset:256
 ; GISEL-NEXT:    s_endpgm
+; GISEL-NEXT:  .LBB0_3:
+; GISEL-NEXT:    buffer_inv
+; GISEL-NEXT:    s_branch .LBB0_2
 ;
 ; NO-PAD-LABEL: balance_waits_load:
 ; NO-PAD:       ; %bb.0: ; %entry
@@ -122,17 +122,13 @@ define amdgpu_kernel void @balance_waits_split_load(ptr addrspace(1) %data,
 ; SDAG-NEXT:    v_mov_b32_e32 v9, 0
 ; SDAG-NEXT:    v_mov_b32_e32 v10, 0
 ; SDAG-NEXT:    v_mov_b32_e32 v11, 0
-; SDAG-NEXT:    s_cbranch_scc0 .LBB1_2
-; SDAG-NEXT:  ; %bb.1:
-; SDAG-NEXT:    buffer_inv
-; SDAG-NEXT:    buffer_inv
-; SDAG-NEXT:    s_branch .LBB1_3
-; SDAG-NEXT:  .LBB1_2: ; %long
+; SDAG-NEXT:    s_cbranch_scc1 .LBB1_3
+; SDAG-NEXT:  ; %bb.1: ; %long
 ; SDAG-NEXT:    v_lshl_add_u64 v[4:5], s[0:1], 0, v[0:1]
 ; SDAG-NEXT:    v_mad_u64_u32 v[12:13], s[0:1], v2, 28, v[4:5]
 ; SDAG-NEXT:    global_load_dwordx4 v[4:7], v[12:13], off
 ; SDAG-NEXT:    global_load_dwordx4 v[8:11], v[12:13], off offset:16
-; SDAG-NEXT:  .LBB1_3: ; %join
+; SDAG-NEXT:  .LBB1_2: ; %join
 ; SDAG-NEXT:    v_lshl_add_u64 v[12:13], s[2:3], 0, v[0:1]
 ; SDAG-NEXT:    s_waitcnt vmcnt(2)
 ; SDAG-NEXT:    global_store_dword v0, v3, s[2:3]
@@ -141,6 +137,10 @@ define amdgpu_kernel void @balance_waits_split_load(ptr addrspace(1) %data,
 ; SDAG-NEXT:    global_store_dwordx4 v[0:1], v[8:11], off offset:16
 ; SDAG-NEXT:    global_store_dwordx4 v[0:1], v[4:7], off
 ; SDAG-NEXT:    s_endpgm
+; SDAG-NEXT:  .LBB1_3:
+; SDAG-NEXT:    buffer_inv
+; SDAG-NEXT:    buffer_inv
+; SDAG-NEXT:    s_branch .LBB1_2
 ;
 ; GISEL-LABEL: balance_waits_split_load:
 ; GISEL:       ; %bb.0: ; %entry
@@ -294,20 +294,20 @@ define amdgpu_kernel void @balance_waits_partial(ptr addrspace(1) %data,
 ; GISEL-NEXT:    s_cmp_eq_u32 s6, 0
 ; GISEL-NEXT:    v_mov_b32_e32 v2, s4
 ; GISEL-NEXT:    v_mov_b32_e32 v3, s4
-; GISEL-NEXT:    s_cbranch_scc0 .LBB2_2
-; GISEL-NEXT:  ; %bb.1:
-; GISEL-NEXT:    buffer_inv
-; GISEL-NEXT:    s_branch .LBB2_3
-; GISEL-NEXT:  .LBB2_2: ; %long
+; GISEL-NEXT:    s_cbranch_scc1 .LBB2_3
+; GISEL-NEXT:  ; %bb.1: ; %long
 ; GISEL-NEXT:    global_load_dword v2, v0, s[0:1] offset:256
 ; GISEL-NEXT:    global_load_dword v3, v0, s[0:1] offset:512
-; GISEL-NEXT:  .LBB2_3: ; %join
+; GISEL-NEXT:  .LBB2_2: ; %join
 ; GISEL-NEXT:    s_waitcnt vmcnt(1)
 ; GISEL-NEXT:    global_store_dword v0, v1, s[2:3]
 ; GISEL-NEXT:    global_store_dword v0, v2, s[2:3] offset:256
 ; GISEL-NEXT:    s_waitcnt vmcnt(2)
 ; GISEL-NEXT:    global_store_dword v0, v3, s[2:3] offset:512
 ; GISEL-NEXT:    s_endpgm
+; GISEL-NEXT:  .LBB2_3:
+; GISEL-NEXT:    buffer_inv
+; GISEL-NEXT:    s_branch .LBB2_2
 ;
 ; NO-PAD-LABEL: balance_waits_partial:
 ; NO-PAD:       ; %bb.0: ; %entry
@@ -372,11 +372,8 @@ define amdgpu_kernel void @balance_waits_load_lds(ptr addrspace(1) %data,
 ; SDAG-NEXT:    s_waitcnt lgkmcnt(0)
 ; SDAG-NEXT:    global_load_dword v2, v0, s[0:1]
 ; SDAG-NEXT:    s_cmp_eq_u32 s2, 0
-; SDAG-NEXT:    s_cbranch_scc0 .LBB3_2
-; SDAG-NEXT:  ; %bb.1:
-; SDAG-NEXT:    buffer_inv
-; SDAG-NEXT:    s_branch .LBB3_3
-; SDAG-NEXT:  .LBB3_2: ; %long
+; SDAG-NEXT:    s_cbranch_scc1 .LBB3_3
+; SDAG-NEXT:  ; %bb.1: ; %long
 ; SDAG-NEXT:    s_load_dword s2, s[4:5], 0x8
 ; SDAG-NEXT:    v_lshl_add_u64 v[4:5], s[0:1], 0, v[0:1]
 ; SDAG-NEXT:    s_mov_b64 s[0:1], 0x100
@@ -385,11 +382,14 @@ define amdgpu_kernel void @balance_waits_load_lds(ptr addrspace(1) %data,
 ; SDAG-NEXT:    s_mov_b32 m0, s2
 ; SDAG-NEXT:    s_nop 0
 ; SDAG-NEXT:    global_load_lds_dword v[4:5], off
-; SDAG-NEXT:  .LBB3_3: ; %join
+; SDAG-NEXT:  .LBB3_2: ; %join
 ; SDAG-NEXT:    s_load_dwordx2 s[0:1], s[4:5], 0x10
 ; SDAG-NEXT:    s_waitcnt vmcnt(1) lgkmcnt(0)
 ; SDAG-NEXT:    global_store_dword v0, v2, s[0:1]
 ; SDAG-NEXT:    s_endpgm
+; SDAG-NEXT:  .LBB3_3:
+; SDAG-NEXT:    buffer_inv
+; SDAG-NEXT:    s_branch .LBB3_2
 ;
 ; GISEL-LABEL: balance_waits_load_lds:
 ; GISEL:       ; %bb.0: ; %entry
@@ -400,11 +400,8 @@ define amdgpu_kernel void @balance_waits_load_lds(ptr addrspace(1) %data,
 ; GISEL-NEXT:    s_waitcnt lgkmcnt(0)
 ; GISEL-NEXT:    global_load_dword v1, v0, s[0:1]
 ; GISEL-NEXT:    s_cmp_eq_u32 s2, 0
-; GISEL-NEXT:    s_cbranch_scc0 .LBB3_2
-; GISEL-NEXT:  ; %bb.1:
-; GISEL-NEXT:    buffer_inv
-; GISEL-NEXT:    s_branch .LBB3_3
-; GISEL-NEXT:  .LBB3_2: ; %long
+; GISEL-NEXT:    s_cbranch_scc1 .LBB3_3
+; GISEL-NEXT:  ; %bb.1: ; %long
 ; GISEL-NEXT:    v_mov_b64_e32 v[2:3], s[0:1]
 ; GISEL-NEXT:    s_load_dword s0, s[4:5], 0x8
 ; GISEL-NEXT:    v_add_co_u32_e32 v2, vcc, v2, v0
@@ -415,11 +412,14 @@ define amdgpu_kernel void @balance_waits_load_lds(ptr addrspace(1) %data,
 ; GISEL-NEXT:    s_nop 1
 ; GISEL-NEXT:    v_addc_co_u32_e32 v3, vcc, 0, v3, vcc
 ; GISEL-NEXT:    global_load_lds_dword v[2:3], off
-; GISEL-NEXT:  .LBB3_3: ; %join
+; GISEL-NEXT:  .LBB3_2: ; %join
 ; GISEL-NEXT:    s_load_dwordx2 s[0:1], s[4:5], 0x10
 ; GISEL-NEXT:    s_waitcnt vmcnt(1) lgkmcnt(0)
 ; GISEL-NEXT:    global_store_dword v0, v1, s[0:1]
 ; GISEL-NEXT:    s_endpgm
+; GISEL-NEXT:  .LBB3_3:
+; GISEL-NEXT:    buffer_inv
+; GISEL-NEXT:    s_branch .LBB3_2
 ;
 ; NO-PAD-LABEL: balance_waits_load_lds:
 ; NO-PAD:       ; %bb.0: ; %entry
@@ -464,6 +464,104 @@ long:
 join:
   %a.out = getelementptr i32, ptr addrspace(1) %out, i64 %wide
   store i32 %a, ptr addrspace(1) %a.out, align 4
+  ret void
+}
+
+; A divergent condition branches around the arm with s_cbranch_execz. The
+; padding goes out of line, so waves with active lanes still fall through into
+; the arm without taking a branch.
+define amdgpu_kernel void @balance_waits_divergent(ptr addrspace(1) %data,
+; SDAG-LABEL: balance_waits_divergent:
+; SDAG:       ; %bb.0: ; %entry
+; SDAG-NEXT:    s_load_dwordx4 s[0:3], s[4:5], 0x0
+; SDAG-NEXT:    v_and_b32_e32 v3, 0x3ff, v0
+; SDAG-NEXT:    v_lshlrev_b32_e32 v0, 2, v3
+; SDAG-NEXT:    v_mov_b32_e32 v1, 0
+; SDAG-NEXT:    v_cmp_gt_u32_e32 vcc, 17, v3
+; SDAG-NEXT:    s_waitcnt lgkmcnt(0)
+; SDAG-NEXT:    global_load_dword v2, v0, s[0:1]
+; SDAG-NEXT:    s_and_saveexec_b64 s[4:5], vcc
+; SDAG-NEXT:    s_cbranch_execz .LBB4_3
+; SDAG-NEXT:  ; %bb.1: ; %long
+; SDAG-NEXT:    v_lshl_add_u64 v[4:5], s[0:1], 0, v[0:1]
+; SDAG-NEXT:    global_load_dword v1, v[4:5], off offset:256
+; SDAG-NEXT:  .LBB4_2: ; %join
+; SDAG-NEXT:    s_or_b64 exec, exec, s[4:5]
+; SDAG-NEXT:    s_waitcnt vmcnt(1)
+; SDAG-NEXT:    global_store_dword v0, v2, s[2:3]
+; SDAG-NEXT:    s_waitcnt vmcnt(1)
+; SDAG-NEXT:    global_store_dword v0, v1, s[2:3] offset:256
+; SDAG-NEXT:    s_endpgm
+; SDAG-NEXT:  .LBB4_3:
+; SDAG-NEXT:    buffer_inv
+; SDAG-NEXT:    s_branch .LBB4_2
+;
+; GISEL-LABEL: balance_waits_divergent:
+; GISEL:       ; %bb.0: ; %entry
+; GISEL-NEXT:    s_load_dwordx4 s[0:3], s[4:5], 0x0
+; GISEL-NEXT:    v_and_b32_e32 v2, 0x3ff, v0
+; GISEL-NEXT:    v_lshlrev_b32_e32 v0, 2, v2
+; GISEL-NEXT:    s_mov_b32 s4, 0
+; GISEL-NEXT:    v_cmp_gt_u32_e32 vcc, 17, v2
+; GISEL-NEXT:    s_waitcnt lgkmcnt(0)
+; GISEL-NEXT:    global_load_dword v1, v0, s[0:1]
+; GISEL-NEXT:    v_mov_b32_e32 v2, s4
+; GISEL-NEXT:    s_and_saveexec_b64 s[4:5], vcc
+; GISEL-NEXT:    s_cbranch_execz .LBB4_3
+; GISEL-NEXT:  ; %bb.1: ; %long
+; GISEL-NEXT:    global_load_dword v2, v0, s[0:1] offset:256
+; GISEL-NEXT:  .LBB4_2: ; %join
+; GISEL-NEXT:    s_or_b64 exec, exec, s[4:5]
+; GISEL-NEXT:    s_waitcnt vmcnt(1)
+; GISEL-NEXT:    global_store_dword v0, v1, s[2:3]
+; GISEL-NEXT:    s_waitcnt vmcnt(1)
+; GISEL-NEXT:    global_store_dword v0, v2, s[2:3] offset:256
+; GISEL-NEXT:    s_endpgm
+; GISEL-NEXT:  .LBB4_3:
+; GISEL-NEXT:    buffer_inv
+; GISEL-NEXT:    s_branch .LBB4_2
+;
+; NO-PAD-LABEL: balance_waits_divergent:
+; NO-PAD:       ; %bb.0: ; %entry
+; NO-PAD-NEXT:    s_load_dwordx4 s[4:7], s[8:9], 0x0
+; NO-PAD-NEXT:    v_and_b32_e32 v4, 0x3ff, v0
+; NO-PAD-NEXT:    v_lshlrev_b32_e32 v2, 2, v4
+; NO-PAD-NEXT:    v_mov_b32_e32 v1, 0
+; NO-PAD-NEXT:    v_cmp_gt_u32_e64 s[0:1], 17, v4
+; NO-PAD-NEXT:    s_waitcnt lgkmcnt(0)
+; NO-PAD-NEXT:    global_load_dword v3, v2, s[4:5]
+; NO-PAD-NEXT:    v_add_co_u32_e32 v0, vcc, s4, v2
+; NO-PAD-NEXT:    s_and_saveexec_b64 s[2:3], s[0:1]
+; NO-PAD-NEXT:    s_cbranch_execz .LBB4_2
+; NO-PAD-NEXT:  ; %bb.1: ; %long
+; NO-PAD-NEXT:    v_mov_b32_e32 v1, s5
+; NO-PAD-NEXT:    v_addc_co_u32_e32 v1, vcc, 0, v1, vcc
+; NO-PAD-NEXT:    global_load_dword v1, v[0:1], off offset:256
+; NO-PAD-NEXT:  .LBB4_2: ; %join
+; NO-PAD-NEXT:    s_or_b64 exec, exec, s[2:3]
+; NO-PAD-NEXT:    s_waitcnt vmcnt(0)
+; NO-PAD-NEXT:    global_store_dword v2, v3, s[6:7]
+; NO-PAD-NEXT:    global_store_dword v2, v1, s[6:7] offset:256
+; NO-PAD-NEXT:    s_endpgm
+                                                   ptr addrspace(1) %out) {
+entry:
+  %index = call i32 @llvm.amdgcn.workitem.id.x()
+  %wide = zext i32 %index to i64
+  %a.ptr = getelementptr i32, ptr addrspace(1) %data, i64 %wide
+  %a = load i32, ptr addrspace(1) %a.ptr, align 4
+  %offset = add i64 %wide, 64
+  %cond = icmp ult i32 %index, 17
+  br i1 %cond, label %long, label %join
+long:
+  %b.ptr = getelementptr i32, ptr addrspace(1) %data, i64 %offset
+  %b = load i32, ptr addrspace(1) %b.ptr, align 4, !amdgpu.balance.waits !0
+  br label %join
+join:
+  %v = phi i32 [ %b, %long ], [ 0, %entry ]
+  %a.out = getelementptr i32, ptr addrspace(1) %out, i64 %wide
+  store i32 %a, ptr addrspace(1) %a.out, align 4
+  %v.out = getelementptr i32, ptr addrspace(1) %out, i64 %offset
+  store i32 %v, ptr addrspace(1) %v.out, align 4
   ret void
 }
 
