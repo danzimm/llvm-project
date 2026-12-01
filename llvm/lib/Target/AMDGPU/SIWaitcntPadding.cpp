@@ -17,6 +17,8 @@
 #include "SIInstrInfo.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineDomTreeUpdater.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
@@ -36,61 +38,104 @@ namespace {
          << " of " << Arm.getParent()->getName() << ": " << Reason << '\n';
 }
 
+/// An edge that bypasses an annotated arm and needs padding.
 struct PaddingEdge {
-  // When padding a triangle then PadBlockOrPred is the pred of the arm
-  // requesting the padding. Otherwise it is the block to pad.
-  MachineBasicBlock *PadBlockOrPred;
-  MachineBasicBlock *Join;
+  /// The branch block.
+  MachineBasicBlock *From;
+  /// The block that From branches to instead of the arm.
+  MachineBasicBlock *To;
+  /// Pad inside To (before its terminators) instead of splitting From->To.
+  bool PadInTo;
 };
 
-std::optional<PaddingEdge> getCounterPaddingEdge(MachineBasicBlock &Arm,
-                                                 MachineLoopInfo &MLI,
-                                                 const SIInstrInfo &TII) {
-  auto Reject = [&Arm](StringRef Reason) -> std::optional<PaddingEdge> {
+using PaddingEdges = SmallVector<PaddingEdge, 2>;
+
+/// Return the edges bypassing \p Arm that must be padded to balance the counter
+/// events of \p Arm, or std::nullopt if the CFG around \p Arm is unsupported.
+std::optional<PaddingEdges> getCounterPaddingEdges(MachineBasicBlock &Arm,
+                                                   MachineLoopInfo &MLI) {
+  auto Reject = [&Arm](StringRef Reason) -> std::optional<PaddingEdges> {
     LLVM_DEBUG(printIgnored(Arm, Reason));
     return std::nullopt;
   };
 
-  // We're looking for either a triangle:
+  // Each predecessor of the arm must be a two-way branch that either skips
+  // the arm and continues at the arm's single successor (a triangle):
   //
   //     Branch
   //      |   \
-  //      |    \
-  //      |     Arm
-  //      |    /
+  //      |    Arm
   //      |   /
   //     Join
   //
-  // or a diamond:
+  // or branches to a block with a single predecessor and the same successors
+  // as the arm (a diamond):
   //
   //      Branch
   //      /   \
-  //     /     \
-  // Other      Arm
-  //     \     /
+  //  Other    Arm
   //      \   /
   //       Join
-
-  MachineBasicBlock *Branch = Arm.getSinglePredecessor();
+  //
+  // The arm may branch to several successors in the diamond case. This happens
+  // when tail duplication copies the join into the arm, leaving Other as the
+  // only predecessor of the original join. The arm may also have several such
+  // predecessors when tail duplication copies the branch block. All bypassing
+  // edges are then padded.
+  if (Arm.isEHPad())
+    return Reject("arm is an EH pad");
+  if (Arm.pred_empty() || Arm.succ_empty())
+    return Reject("arm lacks a predecessor or successor");
+  SmallPtrSet<const MachineBasicBlock *, 4> Succs(llvm::from_range,
+                                                  Arm.successors());
+  if (Succs.size() != Arm.succ_size())
+    return Reject("arm has duplicate successors");
   MachineBasicBlock *Join = Arm.getSingleSuccessor();
-  if (!Branch || !Join)
-    return Reject("arm lacks a single predecessor and successor");
-  if (Branch->succ_size() != 2 || Join->pred_size() != 2)
-    return Reject("branch or join does not have exactly two edges");
-  if (Arm.isEHPad() || Join->isEHPad())
-    return Reject("arm or join is an EH pad");
 
-  auto Preds = Join->pred_begin();
-  MachineBasicBlock *Other = *Preds != &Arm ? *Preds : *std::next(Preds);
-  // Other is Branch from a triangle
-  if (Other != Branch && (Other->getSinglePredecessor() != Branch ||
-                          Other->getSingleSuccessor() != Join))
-    return Reject("not a triangle or diamond");
+  auto HasArmSuccessors = [&](const MachineBasicBlock &MBB) {
+    return MBB.succ_size() == Succs.size() &&
+           all_of(MBB.successors(),
+                  [&](const MachineBasicBlock *S) { return Succs.count(S); });
+  };
 
-  // If this is a triangle make sure we can insert a new block
-  if (Other == Branch && !Branch->canSplitCriticalEdge(Join, &MLI))
-    return Reject("branch-to-join edge cannot be split");
-  return PaddingEdge{Other, Join};
+  PaddingEdges Edges;
+  SmallPtrSet<const MachineBasicBlock *, 4> Bypasses;
+  for (MachineBasicBlock *Branch : Arm.predecessors()) {
+    if (Branch == &Arm)
+      return Reject("arm is a self-loop");
+    if (Branch->succ_size() != 2)
+      return Reject("branch does not have exactly two successors");
+    MachineBasicBlock *Other = *Branch->succ_begin() != &Arm
+                                   ? *Branch->succ_begin()
+                                   : *std::next(Branch->succ_begin());
+    if (Other == &Arm)
+      return Reject("branch does not bypass the arm");
+    if (Other->isEHPad())
+      return Reject("bypassing block is an EH pad");
+
+    if (Other == Join) {
+      // Triangle: the edge Branch->Join must be split to hold the padding.
+      if (!Branch->canSplitCriticalEdge(Join, &MLI))
+        return Reject("branch-to-join edge cannot be split");
+      Edges.push_back({Branch, Join, /*PadInTo=*/false});
+      Bypasses.insert(Branch);
+    } else if (Other->getSinglePredecessor() == Branch &&
+               HasArmSuccessors(*Other)) {
+      // Diamond: pad Other.
+      Edges.push_back({Branch, Other, /*PadInTo=*/true});
+      Bypasses.insert(Other);
+    } else {
+      return Reject("not a triangle or diamond");
+    }
+  }
+
+  // With a single join, only the balanced paths may reach it, so that the
+  // padding is not wasted on a join that other paths enter unbalanced anyway.
+  if (Join && any_of(Join->predecessors(), [&](const MachineBasicBlock *P) {
+        return P != &Arm && !Bypasses.count(P);
+      }))
+    return Reject("join has predecessors outside the triangle or diamond");
+  return Edges;
 }
 
 } // end anonymous namespace
@@ -104,15 +149,17 @@ AMDGPU::CounterPaddingResult AMDGPU::expandCounterPaddingHints(
   // In future this should encode the padding instruction, too, but for now
   // we only support `buffer_inv 0`.
   struct PaddingRequest {
-    MachineBasicBlock *Join;
+    bool PadInTo;
     unsigned Count;
     DebugLoc DL;
   };
-  MapVector<MachineBasicBlock *, PaddingRequest> Requests;
+  // Keyed by the padded edge (From, To).
+  MapVector<std::pair<MachineBasicBlock *, MachineBasicBlock *>, PaddingRequest>
+      Requests;
   CounterPaddingResult Result;
   for (MachineBasicBlock &MBB : MF) {
-    // The edge to pad only depends on the arm, so look it up lazily, once.
-    std::optional<std::optional<PaddingEdge>> Edge;
+    // The edges to pad only depend on the arm, so look them up lazily, once.
+    std::optional<std::optional<PaddingEdges>> Edges;
     for (const MachineInstr &MI : MBB.instrs()) {
       if (!any_of(MI.memoperands(), [](const MachineMemOperand *MMO) {
             return MMO->getFlags() & MOBalanceWaits;
@@ -125,30 +172,29 @@ AMDGPU::CounterPaddingResult AMDGPU::expandCounterPaddingHints(
         LLVM_DEBUG(printIgnored(MBB, "access does not use the VM counter"));
         continue;
       }
-      if (!Edge)
-        Edge = getCounterPaddingEdge(MBB, MLI, TII);
-      if (!*Edge)
+      if (!Edges)
+        Edges = getCounterPaddingEdges(MBB, MLI);
+      if (!*Edges)
         continue;
-      auto [It, Inserted] = Requests.try_emplace(
-          (*Edge)->PadBlockOrPred,
-          PaddingRequest{(*Edge)->Join, 1, MI.getDebugLoc()});
-      if (!Inserted)
-        ++It->second.Count;
+      for (const PaddingEdge &E : **Edges) {
+        auto [It, Inserted] = Requests.try_emplace(
+            {E.From, E.To}, PaddingRequest{E.PadInTo, 1, MI.getDebugLoc()});
+        if (!Inserted)
+          ++It->second.Count;
+      }
     }
   }
 
   MachineDomTreeUpdater MDTU(MDT, &PDT,
                              MachineDomTreeUpdater::UpdateStrategy::Eager);
-  for (const auto &[PadBlockOrPred, R] : Requests) {
-    MachineBasicBlock *PadBlock = PadBlockOrPred;
-    // When the matched CFG is a triangle PadBlock will be the pred and have 2
-    // succ.
-    if (PadBlock->succ_size() != 1) {
-      MachineBasicBlock *Branch = PadBlockOrPred;
+  for (const auto &[Edge, R] : Requests) {
+    auto [Branch, To] = Edge;
+    MachineBasicBlock *PadBlock = To;
+    if (!R.PadInTo) {
       MachineBasicBlock *PrevFallthrough = Branch->getNextNode();
       MachineBasicBlock::SplitCriticalEdgeAnalyses Analyses{};
       Analyses.MLI = &MLI;
-      PadBlock = Branch->SplitCriticalEdge(R.Join, Analyses, &MDTU);
+      PadBlock = Branch->SplitCriticalEdge(To, Analyses, &MDTU);
       if (!PadBlock) {
         LLVM_DEBUG(
             printIgnored(*Branch, "failed to split branch-to-join edge"));
@@ -160,7 +206,7 @@ AMDGPU::CounterPaddingResult AMDGPU::expandCounterPaddingHints(
       // move the padding out of line instead and only make the bypassing path
       // jump. If the join was the fallthrough, the padding block simply falls
       // through to it and neither path gains a branch.
-      if (PrevFallthrough != R.Join && PadBlock != &MF.back()) {
+      if (PrevFallthrough != To && PadBlock != &MF.back()) {
         MachineBasicBlock *PadFallthrough = PadBlock->getNextNode();
         PadBlock->moveAfter(&MF.back());
         Branch->updateTerminator(PadBlock);

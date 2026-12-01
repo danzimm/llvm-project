@@ -3234,10 +3234,13 @@ control flow. The current implementation:
 
 - Only balances LOAD/VM counter events, by emitting `BUFFER_INV 0` on targets
   supporting that instruction.
-- Only supports an annotated operation in a single-block arm of a triangle or
-  diamond. The opposite edge of a triangle is split to hold the padding, which
-  is placed out of line if needed, so that the path through the arm does not
-  gain a branch.
+- Only supports an annotated operation in a single-block arm whose
+  predecessors are two-way branches that either skip to the arm's single
+  successor (a triangle) or branch to a block with the same successors as the
+  arm (a diamond, possibly after tail duplication). Each bypassing edge is
+  padded: the other block of a diamond holds the padding directly, while the
+  edge of a triangle is split and its padding is placed out of line if needed,
+  so that the path through the arm does not gain a branch.
 
 ### '`amdgpu.no.remote.memory`' Metadata
 
