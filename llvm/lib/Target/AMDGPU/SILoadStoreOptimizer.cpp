@@ -1003,7 +1003,11 @@ SILoadStoreOptimizer::combineKnownAdjacentMMOs(const CombineInfo &CI,
     PtrInfo.AddrSpace = AMDGPUAS::FLAT_ADDRESS;
 
   MachineFunction *MF = CI.I->getMF();
-  return MF->getMachineMemOperand(MMOa, PtrInfo, Size);
+  MachineMemOperand *MMO = MF->getMachineMemOperand(MMOa, PtrInfo, Size);
+  // The merged instruction is a single counter event, so request balancing if
+  // either access did.
+  MMO->setFlags(MMOb->getFlags() & MOBalanceWaits);
+  return MMO;
 }
 
 bool SILoadStoreOptimizer::dmasksCanBeCombined(const CombineInfo &CI,
